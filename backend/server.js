@@ -11,7 +11,16 @@ const Record = require('./models/Record');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '1234';
+
+const rawPasswords =
+    process.env.ADMIN_PASSWORDS || process.env.ADMIN_PASSWORD || '1234';
+const ADMIN_PASSWORDS = rawPasswords
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+const isValidAdminPassword = (password) =>
+    typeof password === 'string' && ADMIN_PASSWORDS.includes(password.trim());
 
 app.use(cors());
 app.use(express.json({ limit: '20mb' }));
@@ -47,7 +56,7 @@ const upload = multer({
 
 const verifyAdmin = (req, res, next) => {
     const token = req.headers['x-admin-password'];
-    if (!token || token !== ADMIN_PASSWORD) {
+    if (!isValidAdminPassword(token)) {
         return res.status(401).json({ message: 'كلمة مرور الأدمن غير صحيحة' });
     }
     next();
@@ -116,7 +125,7 @@ app.post('/api/records', upload.single('photo'), async(req, res) => {
 // دخول الأدمن
 app.post('/api/admin/login', (req, res) => {
     const { password } = req.body;
-    if (password === ADMIN_PASSWORD) {
+    if (isValidAdminPassword(password)) {
         return res.json({ success: true });
     }
     res.status(401).json({ message: 'كلمة مرور الأدمن غير صحيحة' });
@@ -184,6 +193,10 @@ app.delete('/api/admin/records/:id', verifyAdmin, async(req, res) => {
     }
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+if (!process.env.VERCEL) {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+}
+
+module.exports = app;
