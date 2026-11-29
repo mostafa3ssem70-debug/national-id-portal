@@ -1,0 +1,21 @@
+{
+    "name": "id-portal-backend",
+    "version": "1.0.0",
+    "description": "Backend API for National ID and Photo portal with MongoDB and Cloudinary",
+    "main": "server.js",
+    "scripts": {
+        "start": "node server.js",
+        "dev": "node --watch server.js"
+    },
+    "dependencies": {
+        "archiver": "^7.0.1",
+        "axios": "^1.7.9",
+        "cloudinary": "^2.5.1",
+        "cors": "^2.8.5",
+        "dotenv": "^16.4.7",
+        "express": "^4.21.2",
+        "mongodb": "^7.9.1",
+        "mongoose": "^8.9.5",
+        "multer": "^1.4.5-lts.1"
+    }
+}
