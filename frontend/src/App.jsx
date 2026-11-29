@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
@@ -74,7 +74,12 @@ const urlToBase64 = async (url) => {
 };
 
 export default function App() {
-    const [activeTab, setActiveTab] = useState('register');
+    const [activeTab, setActiveTab] = useState(() => {
+        const hashTab = window.location.hash.replace('#', '');
+        return hashTab === 'admin' ? 'admin' : 'register';
+    });
+    const [toast, setToast] = useState(null);
+    const [deleteConfirmation, setDeleteConfirmation] = useState(null);
 
     // حالات صفحة التسجيل (الرقم القومي + الصورة فقط)
     const [nationalId, setNationalId] = useState('');
@@ -91,6 +96,39 @@ export default function App() {
     const [loadingRecords, setLoadingRecords] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [exporting, setExporting] = useState(false);
+
+    const showToast = (type, text) => {
+        setToast({ type, text });
+    };
+
+    const switchTab = (tab) => {
+        setActiveTab(tab);
+        window.history.pushState(null, '', `#${tab}`);
+    };
+
+    useEffect(() => {
+        if (!window.location.hash) {
+            window.history.replaceState(null, '', '#register');
+        }
+
+        const syncTabWithHash = () => {
+            const tab = window.location.hash.replace('#', '');
+            setActiveTab(tab === 'admin' ? 'admin' : 'register');
+        };
+
+        window.addEventListener('hashchange', syncTabWithHash);
+        window.addEventListener('popstate', syncTabWithHash);
+        return () => {
+            window.removeEventListener('hashchange', syncTabWithHash);
+            window.removeEventListener('popstate', syncTabWithHash);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!toast) return undefined;
+        const timeout = window.setTimeout(() => setToast(null), 4000);
+        return () => window.clearTimeout(timeout);
+    }, [toast]);
 
     const handleFileChange = async (e) => {
         const file = e.target.files?.[0];
@@ -149,7 +187,7 @@ export default function App() {
             setRecords(res.data);
             setIsAdminAuth(true);
         } catch (err) {
-            alert(err.response?.data?.message || 'فشل الدخول أو جلب البيانات');
+            showToast('error', err.response?.data?.message || 'فشل الدخول أو جلب البيانات');
         } finally {
             setLoadingRecords(false);
         }
@@ -160,15 +198,21 @@ export default function App() {
         await fetchAdminRecords(adminPassword);
     };
 
-    const handleDelete = async (id) => {
-        if (!window.confirm('هل أنت متأكد من حذف هذا السجل وصورته نهائياً؟')) return;
+    const handleDelete = (id) => {
+        setDeleteConfirmation(id);
+    };
+
+    const confirmDelete = async () => {
+        const id = deleteConfirmation;
+        setDeleteConfirmation(null);
         try {
             await axios.delete(`${API_URL}/admin/records/${id}`, {
                 headers: { 'x-admin-password': adminPassword },
             });
             setRecords((prev) => prev.filter((item) => item.id !== id));
+            showToast('success', 'تم حذف السجل بنجاح');
         } catch (err) {
-            alert('فشل حذف السجل');
+            showToast('error', 'فشل حذف السجل');
         }
     };
 
@@ -229,7 +273,7 @@ export default function App() {
                         editAs: 'oneCell',
                     });
                 } catch (imgErr) {
-                    console.error('Error embedding image in Excel:', imgErr);
+                    showToast('error', 'تعذر تضمين إحدى الصور في ملف Excel');
                 }
             }
 
@@ -326,7 +370,7 @@ export default function App() {
             });
             saveAs(res.data, `صور_الرقم_القومي_${new Date().toISOString().slice(0, 10)}.zip`);
         } catch (err) {
-            alert('تعذر تحميل ملف الصور المضغوط');
+            showToast('error', 'تعذر تحميل ملف الصور المضغوط');
         } finally {
             setExporting(false);
         }
@@ -350,7 +394,7 @@ export default function App() {
 
                     <nav className="flex bg-slate-800 p-1 rounded-xl">
                         <button
-                            onClick={() => setActiveTab('register')}
+                            onClick={() => switchTab('register')}
                             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'register' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
                                 }`}
                         >
@@ -358,7 +402,7 @@ export default function App() {
                             إدخال البيانات
                         </button>
                         <button
-                            onClick={() => setActiveTab('admin')}
+                            onClick={() => switchTab('admin')}
                             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === 'admin' ? 'bg-blue-600 text-white' : 'text-slate-300 hover:text-white'
                                 }`}
                         >
@@ -611,6 +655,51 @@ export default function App() {
                     </div>
                 )}
             </main>
+
+            {toast && (
+                <div
+                    className={`fixed top-5 left-1/2 -translate-x-1/2 z-50 min-w-[280px] max-w-[calc(100%-2rem)] px-5 py-4 rounded-xl shadow-lg border flex items-center gap-3 text-sm font-bold ${toast.type === 'success'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-red-50 text-red-700 border-red-200'
+                        }`}
+                    role="alert"
+                >
+                    {toast.type === 'success' ? (
+                        <CheckCircle2 className="w-5 h-5 shrink-0" />
+                    ) : (
+                        <AlertCircle className="w-5 h-5 shrink-0" />
+                    )}
+                    <span>{toast.text}</span>
+                </div>
+            )}
+
+            {deleteConfirmation !== null && (
+                <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+                    <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl border border-slate-200 p-6">
+                        <div className="w-12 h-12 bg-red-50 text-red-600 rounded-xl flex items-center justify-center mb-4">
+                            <Trash2 className="w-6 h-6" />
+                        </div>
+                        <h2 className="text-lg font-bold text-slate-800 mb-2">تأكيد حذف السجل</h2>
+                        <p className="text-sm text-slate-600 mb-6">هل أنت متأكد من حذف هذا السجل وصورته نهائياً؟ لا يمكن التراجع عن هذا الإجراء.</p>
+                        <div className="flex gap-3">
+                            <button
+                                type="button"
+                                onClick={() => setDeleteConfirmation(null)}
+                                className="flex-1 px-4 py-3 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50"
+                            >
+                                إلغاء
+                            </button>
+                            <button
+                                type="button"
+                                onClick={confirmDelete}
+                                className="flex-1 px-4 py-3 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700"
+                            >
+                                حذف نهائي
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
