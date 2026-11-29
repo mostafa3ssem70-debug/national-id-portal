@@ -62,6 +62,31 @@ const resizeImageFile = (file, maxDim = 600) => {
 };
 
 // تحويل رابط الصورة السحابي إلى Base64 لدمجها فعلياً داخل ملفات Excel و PDF
+const getRecordDateKey = (createdAt) => {
+    if (!createdAt) return '';
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(new Date(createdAt));
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+};
+
+const formatRecordDate = (createdAt) => {
+    if (!createdAt) return '-';
+    return new Intl.DateTimeFormat('ar-EG', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    }).format(new Date(createdAt));
+};
+
 const urlToBase64 = async (url) => {
     const res = await fetch(url);
     const blob = await res.blob();
@@ -95,6 +120,7 @@ export default function App() {
     const [records, setRecords] = useState([]);
     const [loadingRecords, setLoadingRecords] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [dateFilter, setDateFilter] = useState('');
     const [exporting, setExporting] = useState(false);
 
     const showToast = (type, text) => {
@@ -218,7 +244,10 @@ export default function App() {
 
     // تصدير Excel بالصور الفعلية داخل الخلايا (قابلة للنسخ والحفظ)
     const exportToExcel = async () => {
-        if (records.length === 0) return;
+        if (filteredRecords.length === 0) {
+            showToast('error', 'لا توجد سجلات مطابقة للفترة المحددة للتصدير');
+            return;
+        }
         setExporting(true);
         try {
             const workbook = new ExcelJS.Workbook();
@@ -229,6 +258,7 @@ export default function App() {
             worksheet.columns = [
                 { header: 'م', key: 'index', width: 8 },
                 { header: 'الرقم القومي', key: 'nationalId', width: 26 },
+                { header: 'تاريخ ووقت الصورة', key: 'createdAt', width: 28 },
                 { header: 'الصورة (كليك يمين للنسخ/الحفظ)', key: 'photo', width: 24 },
             ];
 
@@ -240,12 +270,13 @@ export default function App() {
                 cell.alignment = { vertical: 'middle', horizontal: 'center' };
             });
 
-            for (let i = 0; i < records.length; i++) {
-                const item = records[i];
+            for (let i = 0; i < filteredRecords.length; i++) {
+                const item = filteredRecords[i];
                 const rowIndex = i + 2;
                 const row = worksheet.addRow({
                     index: i + 1,
                     nationalId: item.nationalId,
+                    createdAt: formatRecordDate(item.createdAt),
                     photo: '',
                 });
 
@@ -268,7 +299,7 @@ export default function App() {
                         extension: 'jpeg',
                     });
                     worksheet.addImage(imageId, {
-                        tl: { col: 2.2, row: rowIndex - 0.9 },
+                        tl: { col: 3.2, row: rowIndex - 0.9 },
                         ext: { width: 82, height: 82 },
                         editAs: 'oneCell',
                     });
@@ -282,7 +313,7 @@ export default function App() {
                 new Blob([buffer], {
                     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 }),
-                `الرقم_القومي_والصور_${new Date().toISOString().slice(0, 10)}.xlsx`
+                `الرقم_القومي_والصور_${dateFilter || new Date().toLocaleDateString('sv-SE')}.xlsx`
             );
         } finally {
             setExporting(false);
@@ -291,11 +322,14 @@ export default function App() {
 
     // تصدير PDF منسق مع صور فعلية قابلة للنسخ والتنزيل
     const exportToPDF = async () => {
-        if (records.length === 0) return;
+        if (filteredRecords.length === 0) {
+            showToast('error', 'لا توجد سجلات مطابقة للفترة المحددة للتصدير');
+            return;
+        }
         setExporting(true);
         try {
             const preparedRows = await Promise.all(
-                records.map(async (item, idx) => {
+                filteredRecords.map(async (item, idx) => {
                     let imgSrc = item.imageUrl;
                     try {
                         imgSrc = await urlToBase64(item.imageUrl);
@@ -306,6 +340,7 @@ export default function App() {
             <tr>
               <td>${idx + 1}</td>
               <td style="font-family:monospace;font-size:16px;font-weight:bold">${item.nationalId}</td>
+              <td>${formatRecordDate(item.createdAt)}</td>
               <td>
                 <a href="${imgSrc}" download="${item.nationalId}.jpg" title="اضغط لتنزيل الصورة أو كليك يمين للنسخ">
                   <img src="${imgSrc}" style="width:76px;height:76px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1" />
@@ -340,12 +375,13 @@ export default function App() {
             </button>
           </div>
           <h1>كشف الأرقام القومية والصور</h1>
-          <p>تاريخ الاستخراج: ${new Date().toLocaleDateString('ar-EG')} | الإجمالي: ${records.length}</p>
+          <p>تاريخ الاستخراج: ${new Date().toLocaleDateString('ar-EG')} | الفترة: ${dateFilter || 'كل التواريخ'} | الإجمالي: ${filteredRecords.length}</p>
           <table>
             <thead>
               <tr>
                 <th style="width:60px">م</th>
                 <th>الرقم القومي</th>
+                <th>تاريخ ووقت الصورة</th>
                 <th style="width:140px">الصورة</th>
               </tr>
             </thead>
@@ -376,7 +412,11 @@ export default function App() {
         }
     };
 
-    const filteredRecords = records.filter((r) => r.nationalId.includes(searchQuery));
+    const filteredRecords = records.filter((r) => {
+        const matchesSearch = r.nationalId.includes(searchQuery);
+        const matchesDate = !dateFilter || getRecordDateKey(r.createdAt) === dateFilter;
+        return matchesSearch && matchesDate;
+    });
 
     return (
         <div className="min-h-screen flex flex-col">
@@ -523,7 +563,7 @@ export default function App() {
                         <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
                             <div>
                                 <h2 className="text-xl font-bold text-slate-800">
-                                    السجلات المسجلة ({records.length})
+                                    السجلات المسجلة ({filteredRecords.length})
                                 </h2>
                                 <p className="text-xs text-slate-500 mt-0.5">
                                     يمكن عرض الصور وتنزيلها أو نسخها من Excel و PDF أو تحميل الكل بصيغة ZIP
@@ -541,7 +581,7 @@ export default function App() {
 
                                 <button
                                     onClick={exportToExcel}
-                                    disabled={exporting || records.length === 0}
+                                    disabled={exporting || filteredRecords.length === 0}
                                     className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                                 >
                                     <FileSpreadsheet className="w-4 h-4" />
@@ -550,7 +590,7 @@ export default function App() {
 
                                 <button
                                     onClick={exportToPDF}
-                                    disabled={exporting || records.length === 0}
+                                    disabled={exporting || filteredRecords.length === 0}
                                     className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-sm"
                                 >
                                     <FileText className="w-4 h-4" />
@@ -579,15 +619,48 @@ export default function App() {
                             </div>
                         </div>
 
-                        <div className="relative max-w-md">
-                            <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="بحث بالرقم القومي..."
-                                className="w-full pr-10 pl-4 py-2.5 bg-white rounded-xl border border-slate-300 text-sm outline-none focus:border-blue-500"
-                            />
+                        <div className="flex flex-wrap items-end gap-3">
+                            <div className="relative w-full max-w-md">
+                                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="بحث بالرقم القومي..."
+                                    className="w-full pr-10 pl-4 py-2.5 bg-white rounded-xl border border-slate-300 text-sm outline-none focus:border-blue-500"
+                                />
+                            </div>
+
+                            <label className="flex flex-col gap-1 text-xs font-bold text-slate-600">
+                                الفلترة حسب التاريخ
+                                <input
+                                    type="date"
+                                    value={dateFilter}
+                                    onChange={(e) => setDateFilter(e.target.value)}
+                                    className="min-w-44 px-3 py-2.5 bg-white rounded-xl border border-slate-300 text-sm font-normal outline-none focus:border-blue-500"
+                                />
+                            </label>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setDateFilter(getRecordDateKey(new Date().toISOString()));
+                                }}
+                                className="px-4 py-2.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-sm font-bold hover:bg-blue-100"
+                            >
+                                اليوم
+                            </button>
+                            {dateFilter && (
+                                <button
+                                    type="button"
+                                    onClick={() => setDateFilter('')}
+                                    className="px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-700 text-sm font-bold hover:bg-slate-50"
+                                >
+                                    إلغاء الفلتر
+                                </button>
+                            )}
+                            <span className="text-sm text-slate-500 pb-2.5">
+                                عدد النتائج: <strong className="text-slate-800">{filteredRecords.length}</strong>
+                            </span>
                         </div>
 
                         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -597,6 +670,7 @@ export default function App() {
                                         <tr className="bg-slate-900 text-white text-sm">
                                             <th className="py-3.5 px-4 w-14 text-center">#</th>
                                             <th className="py-3.5 px-4">الرقم القومي</th>
+                                            <th className="py-3.5 px-4 text-center">تاريخ ووقت الصورة</th>
                                             <th className="py-3.5 px-4 text-center">الصورة</th>
                                             <th className="py-3.5 px-4 text-center w-28">إجراءات</th>
                                         </tr>
@@ -604,7 +678,7 @@ export default function App() {
                                     <tbody className="divide-y divide-slate-200 text-sm">
                                         {filteredRecords.length === 0 ? (
                                             <tr>
-                                                <td colSpan={4} className="py-10 text-center text-slate-400">
+                                                <td colSpan={5} className="py-10 text-center text-slate-400">
                                                     لا توجد بيانات مسجلة حالياً
                                                 </td>
                                             </tr>
@@ -616,6 +690,9 @@ export default function App() {
                                                     </td>
                                                     <td className="py-3 px-4 font-mono text-base font-semibold text-slate-700">
                                                         {item.nationalId}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-center text-slate-600 whitespace-nowrap">
+                                                        {formatRecordDate(item.createdAt)}
                                                     </td>
                                                     <td className="py-3 px-4 text-center">
                                                         <a href={item.imageUrl} target="_blank" rel="noreferrer" title="عرض الصورة">
